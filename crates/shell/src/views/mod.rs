@@ -2,6 +2,7 @@
 pub mod bar;
 pub mod clips;
 pub mod home;
+pub mod lookup;
 pub mod marks;
 pub mod menu;
 pub mod note;
@@ -64,6 +65,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::StartFolder(_) => st.start_folder().map_or_else(|| tr("Folder").into(), |f| f.name.clone()),
         What::Calendar => tr("Calendar").into(),
         What::Start => tr("Start").into(),
+        What::Lookup => tr("Search").into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
         What::Shot => tr("Screenshot").into(),
@@ -110,7 +112,7 @@ pub fn topics(w: &What) -> u32 {
         What::Widget(_) => VIEW,
         What::Home => MEDIA | SOUND | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Player => MEDIA | SOUND | ICONS | VIEW,
-        What::Start | What::StartFolder(_) => SEARCH | ICONS | APPS | EDIT | VIEW,
+        What::Start | What::StartFolder(_) | What::Lookup => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Calendar => AGENDA | CLOCK | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
@@ -208,6 +210,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Calendar => home::month_size(st, ctx),
         What::Start => start::size(st, ctx),
         What::StartFolder(_) => start::folder_size(st, ctx),
+        What::Lookup => lookup::size(st, ctx),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
         What::Shot => clips::shot_size(st),
@@ -254,6 +257,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Calendar => home::month(ui),
         What::Start => start::draw(ui),
         What::StartFolder(_) => start::folder(ui),
+        What::Lookup => lookup::draw(ui),
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
         What::Shot => clips::shot(ui),

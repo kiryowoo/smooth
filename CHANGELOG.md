@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- A small search box in the middle of the screen, from any program: Alt+Space or Win+Space. It finds what Start finds, and is gone with
+  Enter or the same keys. The right arrow leads to what else can be done with a result. Start and Win+S stay as they are, and each of the
+  two shortcuts can be given back to Windows under Settings → Shortcuts.
+
 ## 0.7.1
 
 ### Fixed

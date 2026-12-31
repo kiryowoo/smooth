@@ -22,6 +22,8 @@ pub enum Key {
     Notifications,
     Tray,
     Search,
+    /// Alt+Space or Win+Space: the small search box.
+    Lookup,
     /// Win+V: what was copied.
     Clips,
     /// Ctrl+Win+V: the volume of each app, and where the sound goes.
@@ -57,6 +59,9 @@ pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 pub static SEARCH: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
+/// Either of them opens the small search box.
+pub static ALT_SPACE: AtomicBool = AtomicBool::new(false);
+pub static WIN_SPACE: AtomicBool = AtomicBool::new(false);
 /// Whether anybody wants to know of `Key::Language`: 1 for another language, 2 also for another way to write the same one.
 pub static LANGUAGE: AtomicU8 = AtomicU8::new(0);
 /// Whether anybody wants to know of `Key::Lock`.
@@ -146,6 +151,8 @@ struct On {
     clips: bool,
     search: bool,
     notes: bool,
+    alt_space: bool,
+    win_space: bool,
     switching: bool,
     /// This is the key above Tab, and Alt with it is ours. What it types depends on the keyboard.
     above_tab: bool,
@@ -336,6 +343,14 @@ impl Machine {
             // Holding the key does not close one after the other.
             return Verdict { swallow: true, mask: false, key: (down && !(was && k == VK_DELETE)).then_some(Key::SwitchKey(k.0)) };
         }
+        if v == VK_SPACE && on.alt_space && self.alt && !self.win && !self.shift && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize] {
+            // Windows opens the menu of the window with it, and there our box would not be seen.
+            if on.locked {
+                return out;
+            }
+            self.alt_kept |= down;
+            return Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Lookup) };
+        }
         if self.win {
             let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
             if !self.alt && ctrl && !self.shift && vk == 0x56 && on.win {
@@ -345,6 +360,7 @@ impl Machine {
             if !self.alt && !ctrl {
                 let k = match vk {
                     0x56 if on.clips && !self.shift => Some(Key::Clips),
+                    0x20 if on.win_space && !self.shift => Some(Key::Lookup),
                     _ if !on.win => None,
                     0x31..=0x39 => Some(Key::App(vk as usize - 0x31, self.shift)),
                     0x41 if !self.shift => Some(Key::Quick),
@@ -517,6 +533,8 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     clips: CLIPS.load(Relaxed),
                     search: SEARCH.load(Relaxed),
                     notes: NOTES.load(Relaxed),
+                    alt_space: ALT_SPACE.load(Relaxed),
+                    win_space: WIN_SPACE.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
                     // By its place on the keyboard.
                     above_tab: k.scanCode == 0x29 && !k.flags.contains(LLKHF_EXTENDED) && SAME_APP.load(Relaxed),
@@ -554,7 +572,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     let other_mod = h.ctrl || h.alt || h.shift || m.alt || m.shift || m.down[VK_LCONTROL.0 as usize] || m.down[VK_RCONTROL.0 as usize];
                     should_probe_deaf(vk, down, m.win, other_mod, &on, REFUSED.load(Relaxed))
                 });
-                on.locked = (v == VK_TAB && on.alt_tab || on.above_tab) && down && !on.switching && crate::wins::front_is_locked();
+                on.locked = (v == VK_TAB && on.alt_tab || v == VK_SPACE && on.alt_space && h.alt || on.above_tab) && down && !on.switching && crate::wins::front_is_locked();
                 // Tried out before it matters: once Windows has seen Win it is too late.
                 on.deaf = probe && !mask_key();
                 let v = STATE.with_borrow_mut(|(m, _)| m.step(vk, down, &on, k.time, injected));
@@ -625,8 +643,22 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On =
-        On { win_only: false, win: true, their_start: false, alt_tab: true, volume: true, clips: true, search: true, notes: true, switching: false, above_tab: false, deaf: false, locked: false };
+    const ALL: On = On {
+        win_only: false,
+        win: true,
+        their_start: false,
+        alt_tab: true,
+        volume: true,
+        clips: true,
+        search: true,
+        notes: true,
+        alt_space: false,
+        win_space: false,
+        switching: false,
+        above_tab: false,
+        deaf: false,
+        locked: false,
+    };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
@@ -1216,6 +1248,46 @@ mod tests {
                 assert_eq!(type_keys(order, &chord(&[k, 0x45])), (vec![], 0), "{order:?} {k} E");
             }
         }
+    }
+    #[test]
+    fn alt_space_opens_the_search_box_and_no_menu() {
+        const SPACE: u16 = VK_SPACE.0;
+        let on = On { alt_space: true, ..ALL };
+        for alt in [ALT, VK_RMENU.0] {
+            // Held long enough to repeat: only the first one counts.
+            let v = run(&mut Machine::default(), &on, &[(alt, true), (SPACE, true), (SPACE, true), (SPACE, false), (alt, false)]);
+            assert_eq!(v.iter().map(|v| v.key).collect::<Vec<_>>(), [None, Some(Key::Lookup), None, None, None]);
+            assert_eq!(v.iter().map(|v| v.swallow).collect::<Vec<_>>(), [false, true, true, true, false]);
+            assert!(v[4].mask, "Alt alone would open the menu of a window");
+        }
+        let nothing = |on: &On, keys: &[(u16, bool)]| assert!(run(&mut Machine::default(), on, keys).iter().all(|v| !v.swallow && v.key.is_none()), "{keys:?}");
+        nothing(&ALL, &chord(&[ALT, SPACE]));
+        nothing(&on, &chord(&[SPACE]));
+        // AltGr is Ctrl and Alt together, and types. With Shift it belongs to others.
+        nothing(&on, &chord(&[VK_LCONTROL.0, VK_RMENU.0, SPACE]));
+        nothing(&on, &chord(&[VK_LSHIFT.0, ALT, SPACE]));
+        nothing(&On { alt_space: true, locked: true, ..ALL }, &chord(&[ALT, SPACE]));
+        // The switcher has its own use for every key.
+        let v = run(&mut Machine::default(), &On { alt_space: true, switching: true, ..ALL }, &[(ALT, true), (SPACE, true)]);
+        assert_eq!(v[1].key, Some(Key::SwitchKey(SPACE)));
+    }
+    #[test]
+    fn win_space_opens_the_search_box_and_no_start() {
+        const SPACE: u16 = VK_SPACE.0;
+        // Also while nothing else is taken, as when the box is tried out beside a running copy.
+        let alone = || On { win: false, volume: false, clips: false, search: false, notes: false, alt_tab: false, ..ALL };
+        for on in [On { win_space: true, ..ALL }, On { win_space: true, ..alone() }] {
+            for keys in [chord(&[LWIN, SPACE]), vec![(LWIN, true), (SPACE, true), (LWIN, false), (SPACE, false)]] {
+                let v = run(&mut Machine::default(), &on, &keys);
+                assert_eq!(v.iter().filter_map(|v| v.key).collect::<Vec<_>>(), [Key::Lookup], "{keys:?}");
+                let at = |k: (u16, bool)| keys.iter().position(|x| *x == k).unwrap();
+                assert!(v[1].swallow && v[1].mask && v[at((LWIN, false))].mask, "Start stays closed");
+                assert!(v[at((SPACE, false))].swallow, "Windows never saw it go down");
+            }
+            let back = run(&mut Machine::default(), &on, &chord(&[LWIN, VK_LSHIFT.0, SPACE]));
+            assert!(back.iter().all(|v| v.key.is_none() && !v.swallow), "goes through the languages backwards");
+        }
+        assert!(run(&mut Machine::default(), &ALL, &chord(&[LWIN, SPACE])).iter().all(|v| v.key.is_none()));
     }
     #[test]
     fn a_win_key_remapped_to_alt() {

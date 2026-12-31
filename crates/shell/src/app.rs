@@ -3,7 +3,7 @@
 use crate::ask::Audience;
 use crate::icons::FACE;
 use crate::jobs::{self, Link, Loader, Msg};
-use crate::overlay::{floats, in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
+use crate::overlay::{floats, in_the_middle, stays, Overlay, Panel, Scene, Shown, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
 use crate::ui::g;
@@ -254,6 +254,8 @@ pub struct Run {
     pub trial: bool,
     /// Never take the keyboard; for automatic checks.
     pub hands_off: bool,
+    /// Take the keys of the small search box although it is beside the taskbar, to try them out.
+    pub lookup: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
     pub screens: u32,
 }
@@ -1198,7 +1200,7 @@ impl App {
                 // Clicking anywhere else closes what is open. If it is on another screen, the keyboard has only gone there.
                 let here = |p: &Option<Panel>| p.as_ref().is_some_and(|p| self.screen(p.monitor).is_none_or(|s| s.input == h));
                 // What is in the middle of the screen is a window of its own, and stays next to the others.
-                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) {
+                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(stays) {
                     self.close(false);
                 } else if !on {
                     if here(&self.shown.menu) {
@@ -1834,9 +1836,11 @@ impl App {
             }
             Msg::Files(q, v) => {
                 if st.draft(Field::Search).trim() == q {
+                    let chosen = st.results.get(st.selected).cloned();
                     st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
                     st.results.extend(v.iter().map(crate::search::file_hit));
                     crate::search::sort(&mut st.results);
+                    st.selected = crate::search::again(&st.results, st.selected, chosen.as_ref());
                     self.dirty |= topic::SEARCH;
                 }
             }
@@ -2258,9 +2262,12 @@ impl App {
         keys::CLIPS.store(on && clips, Relaxed);
         keys::SEARCH.store(g.search_key, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
+        let boxed = on || self.run.lookup && !self.game;
+        keys::ALT_SPACE.store(boxed && g.alt_space, Relaxed);
+        keys::WIN_SPACE.store(boxed && g.win_space, Relaxed);
         let locks = self.st.cfg.pill.changes;
         keys::LOCKS.store(on && locks, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks) {
+        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks) || boxed && (g.alt_space || g.win_space) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -2315,7 +2322,7 @@ impl App {
         self.later(Tick::Apps, ms);
     }
     fn refresh_search(&mut self) {
-        if self.panel() != Some(&What::Start) {
+        if !self.panel().is_some_and(What::searches) {
             return;
         }
         let q = self.st.draft(Field::Search).to_string();
@@ -2790,6 +2797,13 @@ impl App {
                 if self.st.cfg.search.recent {
                     jobs::recent(&self.link);
                 }
+            }
+            What::Lookup => {
+                self.st.drafts.insert(Field::Search, TextBox::default());
+                (self.st.results, self.st.selected) = (vec![], 0);
+                self.st.can_hibernate = util::session::can_hibernate();
+                self.set_field(Some(Field::Search));
+                self.refresh_apps();
             }
             What::Clips => self.open_clips(),
             What::Home | What::Calendar => {
@@ -3519,7 +3533,7 @@ impl App {
             let g = &c.general;
             let hides: Vec<Hide> = self.st.displays.iter().map(|d| c.bar.hide_on(&d.key)).collect();
             let keys = (g.win_key, c.search.windows_start, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, g.search_key);
-            (hides, g.replace_taskbar, keys, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.backing)
+            (hides, g.replace_taskbar, (keys, g.alt_space, g.win_space), c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.backing)
         };
         if g(&was) != g(&now) {
             self.take_over();

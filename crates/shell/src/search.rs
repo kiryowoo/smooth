@@ -239,6 +239,90 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     sort(&mut v);
     v
 }
+/// What the right button opens on a result.
+pub fn menu(h: &Hit) -> Act {
+    match (&h.act, &h.icon) {
+        (Act::Launch(id), _) => Act::Open(What::Menu(Menu::StartApp(id.clone()))),
+        (_, IconRef::File(p)) => Act::Open(What::Menu(Menu::File(p.clone()))),
+        _ => Act::None,
+    }
+}
+/// What a result is, for the headings of the small search box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Answer,
+    App,
+    Window,
+    File,
+    Setting,
+    Command,
+    Web,
+}
+impl Group {
+    pub fn name(self) -> &'static str {
+        match self {
+            Group::Answer => tr("Result"),
+            Group::App => tr("Apps"),
+            Group::Window => tr("Open window"),
+            Group::File => tr("Files"),
+            Group::Setting => tr("Settings"),
+            Group::Command => tr("Command"),
+            Group::Web => tr("Web"),
+        }
+    }
+    /// How many of them there are at most below their heading.
+    fn most(self) -> usize {
+        match self {
+            Group::App | Group::File => 3,
+            Group::Answer | Group::Web => 1,
+            _ => 2,
+        }
+    }
+}
+fn group(h: &Hit) -> Group {
+    match (&h.act, &h.icon) {
+        (_, IconRef::File(_)) => Group::File,
+        (Act::Launch(_), _) => Group::App,
+        (Act::Window(_), _) => Group::Window,
+        // A calculation, which is copied.
+        (Act::Copy(_), _) => Group::Answer,
+        (Act::Url(u), _) if u.starts_with("https:") || u.starts_with("http:") => Group::Web,
+        // Tools of Windows are programs too.
+        _ if h.kind == tr("App") => Group::App,
+        _ if h.kind == tr("Settings") => Group::Setting,
+        _ => Group::Command,
+    }
+}
+/// The results of the small search box, by their places in `hits`: the best one, then the others below headings, where the
+/// group with the best of them comes first. No more than `most` in all; a search in the web is always among them.
+pub fn grouped(hits: &[Hit], most: usize) -> Vec<(Option<Group>, Vec<usize>)> {
+    if hits.is_empty() || most == 0 {
+        return vec![];
+    }
+    let mut out: Vec<(Option<Group>, Vec<usize>)> = vec![(None, vec![0])];
+    let web = hits.iter().rposition(|h| group(h) == Group::Web).filter(|i| *i > 0 && most > 1);
+    let mut left = most - 1 - web.iter().count();
+    for (i, h) in hits.iter().enumerate().skip(1) {
+        let g = group(h);
+        if left == 0 || Some(i) == web {
+            continue;
+        }
+        match out.iter_mut().find(|o| o.0 == Some(g)) {
+            Some((_, v)) if v.len() >= g.most() => continue,
+            Some((_, v)) => v.push(i),
+            None => out.push((Some(g), vec![i])),
+        }
+        left -= 1;
+    }
+    if let Some(i) = web {
+        match out.iter_mut().find(|o| o.0 == Some(Group::Web)) {
+            Some((_, v)) => v.push(i),
+            None => out.push((Some(Group::Web), vec![i])),
+        }
+    }
+    out
+}
+
 /// The name a result is remembered by when it is chosen: apps, tools and pages of the settings. What is typed to find
 /// anything else, the web above all, is nobody's business and is not written down.
 pub fn habit(h: &Hit) -> Option<&str> {
@@ -247,6 +331,11 @@ pub fn habit(h: &Hit) -> Option<&str> {
         Act::Url(u) => PAGES.iter().map(|p| p.2).find(|p| u == p || !p.contains(':') && u.ends_with(p)),
         _ => None,
     }
+}
+/// Where the chosen result is after others have joined. The first one stays the first, whichever that is now.
+pub fn again(hits: &[Hit], was: usize, chosen: Option<&Hit>) -> usize {
+    let same = |h: &Hit, c: &Hit| h.title == c.title && h.sub == c.sub && h.kind == c.kind && h.icon == c.icon;
+    chosen.filter(|_| was > 0).and_then(|c| hits.iter().position(|h| same(h, c))).unwrap_or(0)
 }
 pub fn sort(v: &mut [Hit]) {
     v.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.len().cmp(&b.title.len())));
@@ -350,6 +439,46 @@ mod tests {
             assert!(found.len() == 1 && results(&st, q)[0].title == name, "{q}");
         }
         assert!(!results(&st, "rkm").iter().any(|h| h.title == "Colours"), "letters here and there are not enough");
+    }
+    #[test]
+    fn the_best_comes_first_and_the_others_below_headings() {
+        let st = state();
+        let file = |n: &str| file_hit(&smooth_platform::files::Hit { name: n.into(), path: format!(r"C:\{n}"), folder: false });
+        let mut hits = results(&st, "not");
+        hits.extend(["not1.txt", "not2.txt", "not3.txt", "not4.txt"].map(file));
+        sort(&mut hits);
+        let all = grouped(&hits, 9);
+        assert_eq!((all[0].0, &hits[all[0].1[0]].title[..]), (None, "Notion"));
+        assert_eq!((all[1].0, &hits[all[1].1[0]].title[..]), (Some(Group::App), "Notepad"));
+        let of = |g: Group| all.iter().find(|a| a.0 == Some(g)).map_or(0, |a| a.1.len());
+        assert_eq!((of(Group::File), of(Group::Web)), (3, 1), "a few of each");
+        assert_eq!(all.last().unwrap().0, Some(Group::Web), "it is there whatever was found");
+        // Every one once, no group twice, and never more than there is room for.
+        for most in 0..12 {
+            let all = grouped(&hits, most);
+            let mut each: Vec<usize> = all.iter().flat_map(|a| a.1.clone()).collect();
+            assert!(each.len() <= most && (most < 2 || hits[*each.last().unwrap()].kind == "Web"), "{most}");
+            each.sort();
+            assert!(each.windows(2).all(|w| w[0] != w[1]));
+            assert!((1..all.len()).all(|i| all[i].0.is_some() && all[..i].iter().all(|a| a.0 != all[i].0)));
+        }
+        assert!(grouped(&[], 9).is_empty());
+    }
+    #[test]
+    fn what_was_chosen_stays_chosen_when_files_arrive() {
+        let st = state();
+        let mut hits = results(&st, "not");
+        let chosen = hits[1].clone();
+        hits.insert(0, file_hit(&smooth_platform::files::Hit { name: "not.txt".into(), path: r"C:\not.txt".into(), folder: false }));
+        assert_eq!(again(&hits, 1, Some(&chosen)), 2);
+        assert_eq!(again(&hits, 0, Some(&hits[1])), 0, "nobody has chosen yet, so it is the best one");
+        assert_eq!((again(&hits[..2], 1, Some(&chosen)), again(&[], 3, None)), (0, 0), "it is gone");
+    }
+    #[test]
+    fn what_a_result_is() {
+        let st = state();
+        let first = |q: &str| group(&results(&st, q)[0]);
+        assert_eq!(["2+2*3", "notep", "lock", "bluetooth", "devmgmt", "yt lofi"].map(first), [Group::Answer, Group::App, Group::Command, Group::Setting, Group::App, Group::Web]);
     }
     #[test]
     fn a_page_is_found_with_windows_in_front() {

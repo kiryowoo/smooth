@@ -4,7 +4,7 @@ use crate::app::{App, Tick};
 use crate::drop::{self, Does, Hint, Load};
 use crate::jobs::Msg;
 use crate::layout::GAP;
-use crate::overlay::{in_the_middle, Cargo, Panel, Side, Slot};
+use crate::overlay::{in_the_middle, stays, Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{DragIcon, Place, Poke, Pull};
 use crate::ui::{g, Role};
@@ -683,7 +683,7 @@ impl App {
             if self.screens[n].on_band(&self.st, x, y) {
                 if button == Button::Right {
                     self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
-                } else if !self.panel().is_some_and(in_the_middle) {
+                } else if !self.panel().is_some_and(stays) {
                     self.close(true);
                 }
             }
@@ -1262,7 +1262,7 @@ impl App {
     fn home_field(&self) -> Option<Field> {
         match self.panel()? {
             What::Start if self.st.start_folder.is_some() => None,
-            What::Start => Some(Field::Search),
+            What::Start | What::Lookup => Some(Field::Search),
             What::Clips => Some(Field::Clips),
             What::Settings(_) => Some(Field::Find),
             _ => None,
@@ -1444,7 +1444,7 @@ impl App {
         }
         let menu = self.shown.menu.is_some();
         let letters = self.shown.menu.as_ref().is_some_and(|m| m.what == What::Menu(Menu::Letters));
-        let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
+        let searching = self.panel().is_some_and(What::searches) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if ctrl && !menu && self.move_tile(k) => return,
             VK_ESCAPE if menu => return self.leave_menu(),
@@ -1477,6 +1477,21 @@ impl App {
             VK_LEFT | VK_RIGHT if searching && !menu && !ctrl && !shift && self.search_side(k) => return,
             // The letters stand in rows, other menus are read down.
             VK_UP | VK_DOWN if menu && !letters => return self.step(if k == VK_UP { -1 } else { 1 }),
+            VK_UP | VK_DOWN if searching && !menu && self.panel() == Some(&What::Lookup) => {
+                // Also from the buttons of a result, which go with the choice.
+                if self.focus.is_some() {
+                    self.show_focus(None);
+                    self.set_field(Some(Field::Search));
+                }
+                let monitor = self.shown.panel.as_ref().map(|p| p.monitor);
+                let Some(ctx) = monitor.and_then(|m| self.screen(m)).map(|s| s.ctx) else { return };
+                let all = crate::views::lookup::order(&self.st, ctx);
+                if let Some(next) = beyond(&all, self.st.selected, k == VK_DOWN) {
+                    self.st.selected = next;
+                    self.dirty |= topic::SEARCH;
+                }
+                return;
+            }
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
                 let n = self.st.results.len().min(crate::views::start::ROWS);
                 if n > 0 {
@@ -1565,6 +1580,15 @@ impl App {
         let open = order.iter().position(|p| s.page.spot(*p).is_some_and(|spot| opens_result(&spot.act, spot.role, self.st.selected)));
         let Some(open) = open else { return false };
         let focus = self.focus.filter(|f| f.1 == slot).and_then(|f| order.iter().position(|p| *p == f.2));
+        // In the small box they stand next to each other.
+        if let (Some(i), Some(What::Lookup)) = (focus.filter(|i| *i >= open), self.panel()) {
+            let last = open + self.st.results.get(self.st.selected).map_or(0, |h| h.more.len());
+            if on || i > open {
+                let next = if on { (i + 1).min(last) } else { i - 1 };
+                self.focus_on(n, slot, order[next]);
+                return true;
+            }
+        }
         if on {
             if focus.is_none() && !self.st.drafts.get(&Field::Search).is_some_and(at_end) {
                 return false;
@@ -1807,6 +1831,7 @@ impl App {
                 }
             }
             Key::Search => toggle(self, What::Start, false),
+            Key::Lookup => toggle(self, What::Lookup, false),
             Key::Clips => toggle(self, What::Clips, false),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
@@ -2355,6 +2380,13 @@ fn at_end(t: &TextBox) -> bool {
     t.anchor == t.caret && t.caret == t.len()
 }
 
+/// The next one of a list, or the one before, and round again.
+fn beyond(all: &[usize], now: usize, down: bool) -> Option<usize> {
+    let n = all.len();
+    let i = all.iter().position(|i| *i == now);
+    all.get(i.map_or(0, |i| (i + if down { 1 } else { n - 1 }) % n)).copied()
+}
+
 /// The result and the button that opens it have the same action, but different roles.
 fn opens_result(act: &Act, role: Role, selected: usize) -> bool {
     role == Role::Button && matches!(act, Act::Result(i) if *i == selected)
@@ -2491,6 +2523,13 @@ mod tests {
         assert_eq!(answer(Some((&clips, 1)), &clips, 2, false), Answer::Move);
     }
 
+    #[test]
+    fn the_arrows_go_through_the_results_as_they_stand() {
+        let all = [0, 3, 1, 7];
+        assert_eq!([0, 3, 7].map(|now| beyond(&all, now, true)), [Some(3), Some(1), Some(0)]);
+        assert_eq!([0, 3, 7].map(|now| beyond(&all, now, false)), [Some(7), Some(0), Some(1)]);
+        assert_eq!((beyond(&all, 5, true), beyond(&[], 0, true)), (Some(0), None), "one that is not shown");
+    }
     #[test]
     fn a_click_beside_the_switcher_closes_it() {
         let switcher = Some(&What::Switcher);

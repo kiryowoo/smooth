@@ -38,6 +38,8 @@ pub enum What {
     Calendar,
     Start,
     StartFolder(u32),
+    /// The small search box in the middle of the screen.
+    Lookup,
     Code,
     /// What was copied, to choose from.
     Clips,
@@ -59,6 +61,13 @@ pub enum What {
     Note,
     Settings(Page),
     Welcome(u8),
+}
+
+impl What {
+    /// Whether it finds what is typed into `Field::Search`.
+    pub fn searches(&self) -> bool {
+        matches!(self, What::Start | What::Lookup)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

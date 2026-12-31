@@ -279,6 +279,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.results = crate::search::results(st, "no");
             What::Start
         }
+        "lookup" | "lookup-results" | "lookup-chosen" => {
+            st.field = Some(Field::Search);
+            st.drafts.insert(Field::Search, TextBox::new(if name == "lookup" { "" } else { "no" }));
+            st.results = crate::search::results(st, "no");
+            let file = |n: &str, folder| crate::search::file_hit(&os::files::Hit { name: n.into(), path: format!(r"C:\Users\Ada\Documents\{n}"), folder });
+            st.results.extend([file("notes for Monday.txt", false), file("North coast", true), file("november.xlsx", false)]);
+            crate::search::sort(&mut st.results);
+            st.selected = if name == "lookup-chosen" { 1 } else { 0 };
+            What::Lookup
+        }
         "code" => What::Code,
         "update" | "updating" | "updated" | "stuck" => {
             st.update = new_version(name != "updated");

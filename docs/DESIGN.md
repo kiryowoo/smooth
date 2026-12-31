@@ -451,6 +451,11 @@ changes there the same way.
 with gaps, and least of all one slip of the fingers. Accents do not count in any language. Commands that end a session and the titles of windows
 only match what was typed right. `core/habits.rs` lifts what was chosen before for the same letters.
 
+The small search box (`views/lookup.rs`) is another view of the same results, so whatever one of them finds, the other does too. `search::grouped` puts them
+below headings and leaves their order in the state alone; the arrows follow what is seen. Its field never moves: the list only gets as many
+results as fit below it. Alt+Space and Win+Space are answered by the hook, which slips in the key without a meaning, or letting go of Alt would open
+the menu of the window in front.
+
 Pages of the settings and tools of Windows are one short table in `shell/search.rs`, with more words for each in every language. Windows keeps a
 longer list for its own search, but it took 17 seconds to read the first time and is full of things this computer does not have.
 Files come from the index of Windows. If wanted, they come from Everything instead while that program runs: it is asked with a message to its window and
@@ -622,11 +627,12 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `lookup`, `lookup-results`, `lookup-chosen`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
 - `SMOOTH_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `SMOOTH_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.
+- `SMOOTH_LOOKUP=1` lets a copy with `--try` take Alt+Space and Win+Space, and no other keys, to try the small search box.
 - `cargo run -p smooth-platform --example probe -- <part>` prints what the platform layer sees.
 
 ## Left out on purpose
