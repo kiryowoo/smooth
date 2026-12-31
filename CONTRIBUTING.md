@@ -9,7 +9,7 @@ Questions about the code are welcome in `#development` on [Discord](https://disc
 
 ```
 cargo build -p smooth-shell --profile fast     builds in seconds, runs like the release
-target\fast\smooth.exe --try                   beside your taskbar, no keys taken
+target\fast\smooth-mod.exe --try                   beside your taskbar, no keys taken
 ```
 
 Please use `--try` while working. If you do hide the taskbar and something goes wrong, `smooth --restore` brings it back.
@@ -74,7 +74,7 @@ so try the build before the tag. To take a release back, delete it on GitHub and
 ## Reporting a problem
 
 Say which build of Windows you have (`winver`), how many screens and at what scaling, and whether it also happens with `--try`. If Smooth ended by itself,
-add `%LOCALAPPDATA%\Smooth\crash.txt`.
+add `%LOCALAPPDATA%\Smooth Mod\crash.txt`.
 
 ## Licence
 

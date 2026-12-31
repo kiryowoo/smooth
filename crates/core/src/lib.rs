@@ -47,4 +47,6 @@ pub mod wheel;
 pub use smooth_shapes::{color, geom, rect, Rect};
 
 /// The one place the product name lives.
-pub const APP: &str = "Smooth";
+pub const APP: &str = "Smooth Mod";
+/// The file of the program. Together with the name above it keeps this version apart from the original, so that both can be installed.
+pub const EXE: &str = "smooth-mod.exe";

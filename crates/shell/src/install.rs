@@ -3,14 +3,14 @@
 use crate::win::{call, Call};
 use smooth_core::i18n::{pair, tr};
 use smooth_core::store::write_atomic;
-use smooth_core::APP;
+use smooth_core::{APP, EXE};
 use smooth_platform::{apps, taskbar, util};
 use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
-use windows::core::{w, Error, HSTRING};
+use windows::core::{Error, HSTRING};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
@@ -22,7 +22,11 @@ type Done = windows::core::Result<()>;
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Task Manager's switch for it.
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Smooth";
+
+/// The entry in the list of installed apps.
+fn listed() -> String {
+    format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{APP}")
+}
 
 fn exe() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
@@ -61,10 +65,10 @@ fn folder(var: &str, rest: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(var).unwrap_or_default()).join(rest)
 }
 fn home() -> PathBuf {
-    folder("LOCALAPPDATA", r"Programs\Smooth")
+    folder("LOCALAPPDATA", "Programs").join(APP)
 }
 fn shortcut() -> PathBuf {
-    folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Smooth.lnk")
+    folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs").join(format!("{APP}.lnk"))
 }
 
 /// Ask the running copy to leave, and wait until its file is free.
@@ -81,7 +85,7 @@ fn stop(file: &Path) -> Done {
 
 /// Whether this is the installed copy, and not one that runs from where it was downloaded to.
 pub fn installed() -> bool {
-    exe() == home().join("smooth.exe")
+    exe() == home().join(EXE)
 }
 /// Install from inside the running program. A second process does it, as this one has to leave for the installed copy.
 pub fn begin() -> Done {
@@ -91,7 +95,7 @@ pub fn begin() -> Done {
 pub fn install() -> Done {
     // Shortcuts are written by a COM object.
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
-    let (from, to) = (exe(), home().join("smooth.exe"));
+    let (from, to) = (exe(), home().join(EXE));
     if from != to {
         stop(&to)?;
         std::fs::create_dir_all(home()).map_err(wrong)?;
@@ -108,10 +112,10 @@ pub fn install() -> Done {
         ("InstallLocation", &home().to_string_lossy()),
         ("UninstallString", &format!("\"{path}\" --uninstall")),
     ] {
-        util::reg_set_text(HKEY_CURRENT_USER, REMOVE, k, v)?;
+        util::reg_set_text(HKEY_CURRENT_USER, &listed(), k, v)?;
     }
     for (k, v) in [("EstimatedSize", size), ("NoModify", 1), ("NoRepair", 1)] {
-        util::reg_set_u32(HKEY_CURRENT_USER, REMOVE, k, v)?;
+        util::reg_set_u32(HKEY_CURRENT_USER, &listed(), k, v)?;
     }
     if from != to {
         // From now on Windows starts the installed copy, not the downloaded one.
@@ -127,13 +131,13 @@ pub fn install() -> Done {
 
 /// After an update: *Installed apps* in Windows should show the version that is there now.
 pub fn refresh() {
-    let to = home().join("smooth.exe");
-    if exe() != to || util::reg_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion").is_none() {
+    let to = home().join(EXE);
+    if exe() != to || util::reg_text(HKEY_CURRENT_USER, &listed(), "DisplayVersion").is_none() {
         return;
     }
     let size = to.metadata().map(|m| m.len() / 1024).unwrap_or(0) as u32;
-    let _ = util::reg_set_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion", env!("CARGO_PKG_VERSION"));
-    let _ = util::reg_set_u32(HKEY_CURRENT_USER, REMOVE, "EstimatedSize", size);
+    let _ = util::reg_set_text(HKEY_CURRENT_USER, &listed(), "DisplayVersion", env!("CARGO_PKG_VERSION"));
+    let _ = util::reg_set_u32(HKEY_CURRENT_USER, &listed(), "EstimatedSize", size);
 }
 
 /// Undo all of it. Settings and lists are deleted only when the user says so.
@@ -142,7 +146,7 @@ pub fn uninstall() -> Done {
     if ask(tr("Remove Smooth from this computer?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
         return Ok(());
     }
-    let to = home().join("smooth.exe");
+    let to = home().join(EXE);
     call(Call::Quit);
     std::thread::sleep(Duration::from_millis(1500));
     taskbar::restore();
@@ -155,7 +159,7 @@ pub fn uninstall() -> Done {
     set_autostart(false)?;
     let _ = std::fs::remove_file(shortcut());
     crate::update::clean_beside(&to);
-    util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
+    util::reg_delete_tree(HKEY_CURRENT_USER, &listed());
     // A folder chosen by a variable may hold more than our files.
     let ours = std::env::var_os("SMOOTH_HOME").is_none() && util::data_dir().exists();
     if ours && ask(tr("Delete your settings, notes and lists too?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
@@ -181,14 +185,17 @@ pub fn failed(e: &Error) {
         return eprintln!("{e}");
     }
     unsafe {
-        MessageBoxW(None, &HSTRING::from(e.message()), w!("Smooth"), MB_OK | MB_ICONERROR);
+        MessageBoxW(None, &HSTRING::from(e.message()), &HSTRING::from(APP), MB_OK | MB_ICONERROR);
     }
 }
 
 // Claude Code tells its status line command how much of the limits is used. Being that command
 // is the documented way to know, and needs no access to the user's account.
 
-const FLAG: &str = "--claude-statusline";
+/// Not the one of the original, or each would take the line of the other for its own and remove it.
+pub const FLAG: &str = "--claude-line-mod";
+/// Set for the earlier line. That may be the one of the original, which may have ours as its earlier one: then it ends here.
+const INSIDE: &str = "SMOOTH_MOD_LINE";
 
 fn claude_settings() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| folder("USERPROFILE", ".claude")).join("settings.json")
@@ -201,7 +208,7 @@ fn claude_account() -> String {
 }
 /// How the settings of Claude Code were before Smooth first changed them.
 fn before_us(settings: &Path) -> PathBuf {
-    settings.with_extension("json.before-smooth")
+    settings.with_extension("json.before-smooth-mod")
 }
 /// The status line the user had before, which keeps working.
 fn earlier_line() -> PathBuf {
@@ -303,11 +310,12 @@ pub fn claude_line() {
     if let Some(note) = smooth_core::usage::claude_note(&std::fs::read_to_string(&file).unwrap_or_default(), &json) {
         let _ = write_atomic(&file, note.as_bytes());
     }
-    if let Ok(line) = std::fs::read_to_string(earlier_line()) {
+    let inside = std::env::var_os(INSIDE).is_some();
+    if let Some(line) = std::fs::read_to_string(earlier_line()).ok().filter(|_| !inside) {
         let bash = (std::env::var_os("MSYSTEM").is_some() || std::env::var_os("SHELL").is_some()).then(git_bash).flatten();
         let args = if bash.is_some() { &["-c"][..] } else { &["-NoProfile", "-Command"][..] };
         let mut c = Command::new(bash.unwrap_or_else(|| util::system(r"WindowsPowerShell\v1.0\powershell.exe").into()));
-        c.args(args).arg(line).stdin(Stdio::piped()).creation_flags(CREATE_NO_WINDOW.0);
+        c.args(args).arg(line).env(INSIDE, "1").stdin(Stdio::piped()).creation_flags(CREATE_NO_WINDOW.0);
         if let Ok(mut p) = c.spawn() {
             if let Some(mut i) = p.stdin.take() {
                 let _ = i.write_all(json.as_bytes());
@@ -341,13 +349,13 @@ mod tests {
     }
     #[test]
     fn knows_which_copy_a_status_line_runs() {
-        assert_eq!(copy("C:/Apps/smooth.exe --claude-statusline"), Some(Path::new("C:/Apps/smooth.exe")));
-        assert_eq!(copy("\"C:/My Apps/smooth.exe\" --claude-statusline"), Some(Path::new("C:/My Apps/smooth.exe")));
+        assert_eq!(copy("C:/Apps/smooth.exe --claude-line-mod"), Some(Path::new("C:/Apps/smooth.exe")));
+        assert_eq!(copy("\"C:/My Apps/smooth.exe\" --claude-line-mod"), Some(Path::new("C:/My Apps/smooth.exe")));
         for own in [
-            "bash -c 'C:/Apps/smooth.exe --claude-statusline | head -1'",
-            "& \"C:/Apps/smooth.exe\" --claude-statusline",
-            "C:/wrap.exe C:/Apps/smooth.exe --claude-statusline",
-            "~/smooth.exe --claude-statusline",
+            "bash -c 'C:/Apps/smooth.exe --claude-line-mod | head -1'",
+            "& \"C:/Apps/smooth.exe\" --claude-line-mod",
+            "C:/wrap.exe C:/Apps/smooth.exe --claude-line-mod",
+            "~/smooth.exe --claude-line-mod",
             "ccusage statusline",
         ] {
             assert_eq!(copy(own), None, "{own}");

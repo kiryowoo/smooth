@@ -1,5 +1,6 @@
 <p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
 <h1 align="center">Smooth</h1>
+<p align="center"><b>Smooth Mod.</b> A version of <a href="https://github.com/fursonek/smooth">Smooth</a> by fursonek, changed since January 2027 and under the same licence. What is different is in the <a href="CHANGELOG.md">list of changes</a>.</p>
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
 <p align="center"><a href="https://github.com/fursonek/smooth/releases/latest">Download</a> · <a href="https://discord.gg/ypYdthMUR6">Discord</a> · <a href="CHANGELOG.md">What is new</a></p>
 
@@ -193,7 +194,7 @@ From 0.6.0 on, each release also carries a proof that GitHub built it from this 
 `gh attestation verify smooth.exe -R fursonek/smooth`.
 
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
-`%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand, and a change counts as soon as the file is saved. They are only deleted if you say so.
+`%LOCALAPPDATA%\Smooth Mod`; `config.toml` can be edited by hand, and a change counts as soon as the file is saved. They are only deleted if you say so.
 *Settings → Privacy* writes the settings into a file for another PC, and reads them from one.
 
 Needs Windows 11, on x64 or ARM64. It is made on build 26300 and used on others.

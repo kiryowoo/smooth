@@ -590,25 +590,35 @@ process means nothing. An app counts as gone when its entry is, and only then do
 `shell/update.rs` does it, `core/release.rs` reads what GitHub says. Smooth looks for a new version 40 seconds after it starts and every six hours, and tells about each
 version once. It never installs anything by itself.
 
-A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `smooth.exe` in this repository with a
-SHA-256 sum. A program built for ARM64 looks for `smooth-arm64.exe` instead, so neither takes the file of the other. The sum is the one GitHub works
+A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `smooth-mod.exe` in this repository with a
+SHA-256 sum. A program built for ARM64 looks for `smooth-mod-arm64.exe` instead, so neither takes the file of the other. The sum is the one GitHub works
 out for every uploaded file, and nothing is run before it matches. It guards against a broken download, not against somebody who can publish releases
 here; that would take a signature.
 
 A running program cannot be overwritten, but it can be renamed. So:
 
-1. The download goes next to the program as `smooth.new.exe`, and has to answer `--version` with `Smooth x.y.z`, the version it was announced as.
+1. The download goes next to the program as `smooth-mod.new.exe`, and has to answer `--version` with `Smooth Mod x.y.z`, the version it was announced as.
    A file for another processor, or one that a virus scanner took away, fails here, while nothing has changed yet.
-2. The program is renamed to `smooth.old.exe`, the new one to `smooth.exe`.
-3. `smooth.old.exe --handover` waits for the running copy to end, starts the new one and watches it for 20 seconds. If it ends badly or has no
+2. The program is renamed to `smooth-mod.old.exe`, the new one to `smooth-mod.exe`.
+3. `smooth-mod.old.exe --handover` waits for the running copy to end, starts the new one and watches it for 20 seconds. If it ends badly or has no
    windows by then, the names are changed back, the old version starts, and says what happened.
-4. The new copy deletes `smooth.old.exe` once that is over.
+4. The new copy deletes `smooth-mod.old.exe` once that is over.
 
 So two things have to stay as they are, because older versions rely on them: the name of the file in a release, and the answer to `--version`.
 
+## Beside the original
+
+This is a changed version of [Smooth](https://github.com/fursonek/smooth), and both can be installed. The name (`APP`) and the file (`EXE`) in
+`core/lib.rs` give it a folder, data, a start with Windows, an entry in *Installed apps* and an instance of its own. It looks for new versions in its own
+repository, and only when asked to. The status line of Claude Code has a flag of its own; when both are connected, each runs the other as the earlier line, and
+`SMOOTH_MOD_LINE` ends that after one round.
+
+What is done to Explorer keeps its old names on purpose (`Smooth.Clear`, `Smooth.Tasks`, `SmoothTasks`): a copy has to see what another one has done, or it would
+take a taskbar that was made clear for one that always was. Only one of the two should stand in for the taskbar at a time, as whichever ends gives it back.
+
 ## Files
 
-In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
+In `%LOCALAPPDATA%\Smooth Mod` (or the folder in `SMOOTH_HOME`):
 
 | | |
 |---|---|

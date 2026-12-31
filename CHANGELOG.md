@@ -7,6 +7,8 @@ those who use Smooth: what they will notice, in plain words.
 
 ### New
 
+- This version is called Smooth Mod. It has its own folder, settings and entry in Installed apps, so it can be installed beside the original.
+  It only looks for new versions when you switch that on.
 - A small search box in the middle of the screen, from any program: Alt+Space or Win+Space. It finds what Start finds, and is gone with
   Enter or the same keys. The right arrow leads to what else can be done with a result. Start and Win+S stay as they are, and each of the
   two shortcuts can be given back to Windows under Settings → Shortcuts.
