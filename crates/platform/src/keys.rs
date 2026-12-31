@@ -424,7 +424,11 @@ thread_local! {
     static STATE: RefCell<(Machine, Option<Post<Key>>)> = RefCell::new((Machine::default(), None));
 }
 
-const OURS: usize = 0x534d_4f4f;
+/// What the keys carry that a copy of Smooth with that process number sends, so that its own hook lets them pass. Each copy has
+/// another one: a second copy has to see the key without a meaning, or it takes Win for pressed alone and opens its Start.
+fn mark(pid: u32) -> usize {
+    (0x534d_4f4f ^ pid) as usize
+}
 
 /// Windows did not take the last key that we slipped in, see `On::deaf`.
 static REFUSED: AtomicBool = AtomicBool::new(false);
@@ -449,7 +453,7 @@ fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
         // Without this the arrows are those of the number pad.
         flags |= KEYEVENTF_EXTENDEDKEY;
     }
-    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: flags, dwExtraInfo: OURS, ..Default::default() } } }
+    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: flags, dwExtraInfo: mark(unsafe { GetCurrentProcessId() }), ..Default::default() } } }
 }
 /// A shortcut from the first key down to the last one up.
 fn strokes(with: &[VIRTUAL_KEY], key: VIRTUAL_KEY) -> Vec<(VIRTUAL_KEY, bool)> {
@@ -521,7 +525,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         if code == HC_ACTION as i32 {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
-            if k.dwExtraInfo != OURS {
+            if k.dwExtraInfo != mark(GetCurrentProcessId()) {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
                 let injected = k.flags.contains(LLKHF_INJECTED);
                 let mut on = On {
@@ -1288,6 +1292,35 @@ mod tests {
             assert!(back.iter().all(|v| v.key.is_none() && !v.swallow), "goes through the languages backwards");
         }
         assert!(run(&mut Machine::default(), &ALL, &chord(&[LWIN, SPACE])).iter().all(|v| v.key.is_none()));
+    }
+    /// One that is tried out takes Win+Space, and beside it the one in daily use takes everything else.
+    #[test]
+    fn a_key_kept_by_one_copy_opens_no_start_in_another() {
+        const SPACE: u16 = VK_SPACE.0;
+        const NOTHING: u16 = 0xE8;
+        let tried = On { win: false, volume: false, clips: false, search: false, notes: false, alt_tab: false, win_space: true, alt_space: true, ..ALL };
+        // The hook that came last hears of a key first. What it lets pass goes on to the other.
+        let type_beside = |keys: &[(u16, bool)]| {
+            let (mut a, mut b, mut told) = (Machine::default(), Machine::default(), [vec![], vec![]]);
+            for (vk, down) in keys {
+                let v = a.step(*vk, *down, &tried, 0, false);
+                told[0].extend(v.key);
+                // The key without a meaning gets there before a release that is let pass, unless that copy takes it for its own.
+                if v.mask && mark(1) != mark(2) {
+                    for down in [true, false] {
+                        told[1].extend(b.step(NOTHING, down, &ALL, 0, true).key);
+                    }
+                }
+                if !v.swallow {
+                    told[1].extend(b.step(*vk, *down, &ALL, 0, false).key);
+                }
+            }
+            told
+        };
+        assert_eq!(type_beside(&chord(&[LWIN, SPACE])), [vec![Key::Lookup], vec![]]);
+        assert_eq!(type_beside(&chord(&[ALT, SPACE])), [vec![Key::Lookup], vec![]]);
+        assert_eq!(type_beside(&chord(&[LWIN, VK_S.0])), [vec![], vec![Key::Search]]);
+        assert_eq!(type_beside(&chord(&[LWIN])), [vec![], vec![Key::Win]], "Win alone still opens Start, once");
     }
     #[test]
     fn a_win_key_remapped_to_alt() {

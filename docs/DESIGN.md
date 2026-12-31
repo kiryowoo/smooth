@@ -144,7 +144,8 @@ goes where its press went: if Windows saw Ctrl go down and not come up, it would
 The key above Tab is known by its place, because what it types depends on the keyboard. With Alt it goes through the windows of the app in
 front, but only when that is switched on: Japanese input methods and some editors use this shortcut.
 
-Windows opens its own Start when Win is released and no other key came in between, so a key without a meaning is slipped in. While some games
+Windows opens its own Start when Win is released and no other key came in between, so a key without a meaning is slipped in. Each copy of Smooth
+marks the keys it sends in its own way, so that a second copy running beside it hears that key as well and leaves its Start closed, too. While some games
 run, even minimised, Windows takes no keys from other programs. That is tried out when Win goes down in a game, and outside of one once Windows
 has refused a key, until it takes one again. Not at every press: other programs see that key too, and Telegram lost the next letter over it. If it
 fails, Windows never hears that Win is down, and what it would have done with Win+E and the like is done by the shell (`Key::Native`). In a game only
